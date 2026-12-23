@@ -95,7 +95,7 @@ for config_name, config_values in pairs(unmanaged_map) do
       local name = utils.write_uci_section(unmanaged, config_name, section, true)
       if name then written_indices[name] = section['.index'] or '' end
     end
-    for i, element in pairs(config_values) do
+    for _, element in pairs(config_values) do
       if element.name then
         local section = uci_table[element.name]
         if section then store_section(section) end

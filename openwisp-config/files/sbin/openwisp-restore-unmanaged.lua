@@ -30,8 +30,14 @@ local function read_indices(path)
   local line_number = 0
   for line in file:lines() do
     line_number = line_number + 1
-    local index = tonumber(line)
-    if index and index == math.floor(index) and index >= 0 then indices[line_number] = index end
+    if string.match(line, '%S') then
+      local index = tonumber(line)
+      if index and index == math.floor(index) and index >= 0 then
+        indices[line_number] = index
+      else
+        print('WARNING: invalid index in ' .. path .. ' at line ' .. line_number)
+      end
+    end
   end
   file:close()
   return indices
@@ -60,10 +66,13 @@ local function restore_file(file)
       if a.index == b.index then return a.position < b.position end
       return a.index < b.index
     end)
+    local previous_target = -1
     for _, item in ipairs(restored) do
       local target = item.index
+      if target <= previous_target then target = previous_target + 1 end
       if target > count - 1 then target = count - 1 end
       standard:reorder(file, item.name, target)
+      previous_target = target
     end
   end
   standard:commit(file)

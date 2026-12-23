@@ -105,12 +105,35 @@ function TestRestoreUnmanaged.test_relative_order_on_collision()
   luaunit.assertEquals(headers[#headers], "config interface 'wan'")
 end
 
+function TestRestoreUnmanaged.test_in_range_collision_preserves_order()
+  write_index('0\n0\n')
+  restore_unmanaged('--test=1')
+  local headers = config_headers(read_network())
+  luaunit.assertEquals(headers[1], "config interface 'lan'")
+  luaunit.assertEquals(headers[2], "config interface 'wan'")
+end
+
 function TestRestoreUnmanaged.test_invalid_index_falls_back()
   write_index('not-an-index\n')
   restore_unmanaged('--test=1')
   local contents = read_network()
   luaunit.assertNotNil(string.find(contents, "option unmanaged_test '1'"))
   luaunit.assertNotNil(string.find(contents, "option ifname 'eth0'"))
+end
+
+function TestRestoreUnmanaged.test_invalid_index_warns()
+  write_index('0\nnot-an-index\n\n')
+  local messages = {}
+  local original_print = print
+  rawset(_G, 'print', function(message)
+    table.insert(messages, message)
+  end)
+  local ok, err = pcall(restore_unmanaged, '--test=1')
+  rawset(_G, 'print', original_print)
+  luaunit.assertTrue(ok, err)
+  luaunit.assertEquals(#messages, 1)
+  luaunit.assertNotNil(string.find(messages[1], 'network.index'))
+  luaunit.assertNotNil(string.find(messages[1], 'line 2'))
 end
 
 function TestRestoreUnmanaged.test_order_is_idempotent()
