@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - master
+    tags:
+      - '[0-9]*'
   pull_request:
     branches:
       - master
@@ -53,6 +55,8 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/pip
+          #Release builds must not read from a cache that could be poisoned
+          lookup-only: ${{ startsWith(github.ref, 'refs/tags/') }}
           key: >-
             ${{ format('{0}-{1}-{2}-pip-{3}-{4}', runner.os, runner.arch,
                 steps.platform.outputs.image_os, steps.python.outputs.python-version,
@@ -98,6 +102,15 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
 
+      - name: Validate release tag
+        if: ${{ github.ref_type == 'tag' }}
+        run: |
+          #Keep in sync with the release tag pattern in runbuild
+          if [[ ! "$GITHUB_REF_NAME" =~ ^[0-9]+(\.[0-9]+)*([a-zA-Z0-9.-]*)$ ]]; then
+            echo "ERROR: invalid release tag: $GITHUB_REF_NAME" >&2
+            exit 1
+          fi
+
       - name: Cache OpenWrt dependencies
         id: cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -106,6 +119,8 @@ jobs:
         with:
           path: "/home/runner/work/build"
           key: ${{ runner.os }}-build-${{ env.cache-name }}-${{ hashFiles('runbuild') }}
+          #Release builds must not read from a cache that could be poisoned
+          lookup-only: ${{ startsWith(github.ref, 'refs/tags/') }}
 
       - name: Set Environment
         run: |
@@ -123,33 +138,38 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Packages
-          path: "${{ env.DOWNLOADS_DIR }}/${{ env.START_TIME }}"
+          path: "${{ env.ARTIFACTS_DIR }}"
 
       - name: Google Cloud Auth
-        if: ${{ github.event_name=='push' && github.ref == 'refs/heads/master' }}
+        if: ${{ github.event_name=='push' && (github.ref == 'refs/heads/master' || github.ref_type == 'tag') }}
         uses: "google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093" # v3.0.0
         with:
           project_id: ${{ secrets.GCS_PROJECT_ID }}
           credentials_json: ${{ secrets.GCS_DOWNLOADS_SERVICE_ACCOUNT_JSON }}
 
       - name: Google Cloud Setup
-        if: ${{ github.event_name=='push' && github.ref == 'refs/heads/master' }}
+        if: ${{ github.event_name=='push' && (github.ref == 'refs/heads/master' || github.ref_type == 'tag') }}
         uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
         with:
           project_id: ${{ secrets.GCS_PROJECT_ID }}
 
       - name: Upload compiled packages to downloads.openwisp.io
-        if: ${{ github.event_name=='push' && github.ref == 'refs/heads/master' }}
+        if: ${{ github.event_name=='push' && (github.ref == 'refs/heads/master' || github.ref_type == 'tag') }}
         run: |
-          gcloud storage rsync --recursive "$SRC_URL" "$DST_URL"
-          gcloud storage rsync --recursive --delete-unmatched-destination-objects "$SRC_URL" "$LATEST_URL"
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            gcloud storage rsync --recursive "$SRC_URL" "$RELEASE_URL"
+          else
+            gcloud storage rsync --recursive "$SRC_URL" "$DST_URL"
+            gcloud storage rsync --recursive --delete-unmatched-destination-objects "$SRC_URL" "$LATEST_URL"
+          fi
         env:
-          SRC_URL: ${{ env.DOWNLOADS_DIR }}/${{ env.START_TIME }}/openwisp
+          SRC_URL: ${{ env.ARTIFACTS_DIR }}/openwisp
           DST_URL: gs://${{ secrets.GCS_DOWNLOADS_BUCKET_NAME }}/openwisp-config/${{ env.START_TIME }}-${{ env.COMMIT_SHA }}
+          RELEASE_URL: gs://${{ secrets.GCS_DOWNLOADS_BUCKET_NAME }}/openwisp-config/releases/${{ github.ref_name }}
           LATEST_URL: gs://${{ secrets.GCS_DOWNLOADS_BUCKET_NAME }}/openwisp-config/latest
 
       - name: Delete compiled packages older than two years
-        if: ${{ success() && github.event_name=='push' }}
+        if: ${{ success() && github.event_name=='push' && github.ref == 'refs/heads/master' }}
         shell: bash
         run: |
           # Propagate failures from gcloud storage ls through the loop.

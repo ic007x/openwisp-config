@@ -42,6 +42,11 @@ the installed public key.
     sha256sum -c sha256.manifest
     apk add /tmp/openwisp-config_*.apk
 
+Tagged releases are published in the ``releases`` directory, for example
+`release 1.3.0
+<https://downloads.openwisp.io/?prefix=openwisp-config/releases/1.3.0/>`_.
+The ``latest`` directory always points to the newest development build.
+
 Once the config agent is installed, you need to configure it. Edit the
 config file located at ``/etc/config/openwisp``.
 

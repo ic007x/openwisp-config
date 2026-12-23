@@ -11,17 +11,26 @@ CI=${CI:-0}
 
 [ "$CI" -eq "1" ] || ./runtests
 
-BUILD_DIR=${BUILD_DIR-$(pwd)/build}
-DOWNLOADS_DIR=${DOWNLOADS_DIR-$(pwd)/downloads}
+CURRENT_DIR=$(pwd)
+BUILD_DIR=${BUILD_DIR-$CURRENT_DIR/build}
+DOWNLOADS_DIR=${DOWNLOADS_DIR-$CURRENT_DIR/downloads}
 START_TIME=${START_TIME-$(date +"%Y-%m-%d-%H%M%S")}
-VERSIONED_DIR="$DOWNLOADS_DIR/$START_TIME"
+RELEASE_TAG=$(git -C "$CURRENT_DIR" describe --tags --exact-match 2>/dev/null || true)
+if [ -n "$RELEASE_TAG" ] && [[ ! $RELEASE_TAG =~ ^[0-9]+(\.[0-9]+)*([a-zA-Z0-9.-]*)$ ]]; then
+	echo "WARNING: ignoring invalid release tag: $RELEASE_TAG"
+	RELEASE_TAG=""
+fi
+if [ -n "$RELEASE_TAG" ]; then
+	ARTIFACTS_DIR="$DOWNLOADS_DIR/releases/$RELEASE_TAG"
+else
+	ARTIFACTS_DIR="$DOWNLOADS_DIR/$START_TIME"
+fi
 LATEST_LINK="$DOWNLOADS_DIR/latest"
 CORES=${CORES:-$(nproc)}
-CURRENT_DIR=$(pwd)
 OPENWRT_BRANCH="openwrt-25.12"
 
 mkdir -p "$BUILD_DIR"
-mkdir -p "$VERSIONED_DIR"
+mkdir -p "$ARTIFACTS_DIR"
 cd "$BUILD_DIR"
 
 if ! [ -d "openwrt" ]; then
@@ -95,7 +104,15 @@ for index_file in packages.adb index.json public-key.pem sha256.manifest; do
 done
 
 # Move artifacts
-mv "$PACKAGES_DIR" "$VERSIONED_DIR"
+mv "$PACKAGES_DIR" "$ARTIFACTS_DIR"
 
-rm -f "$LATEST_LINK"
-ln -s "$VERSIONED_DIR" "$LATEST_LINK"
+if [ -n "${GITHUB_ENV:-}" ]; then
+	echo "ARTIFACTS_DIR=$ARTIFACTS_DIR" >>"$GITHUB_ENV"
+fi
+if [ -n "$RELEASE_TAG" ]; then
+	echo "Release build $RELEASE_TAG: $ARTIFACTS_DIR"
+else
+	echo "Nightly build: $ARTIFACTS_DIR"
+	rm -f "$LATEST_LINK"
+	ln -s "$ARTIFACTS_DIR" "$LATEST_LINK"
+fi
